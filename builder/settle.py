@@ -16,6 +16,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -25,6 +27,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("settle")
 
 UNIT = 100  # 1点あたりの購入額(円)
+# 1回の実行で結果処理に使う時間の上限。残りは次回に回す (CI の時間切れで全て失われるのを防ぐ)
+BUDGET_MINUTES = float(os.environ.get("SETTLE_BUDGET_MINUTES", "60"))
 
 
 def _load_json(p: Path, default):
@@ -126,10 +130,18 @@ def settle(out_dir: Path | None = None) -> dict:
     # レースのみ。
     new_entries, new_excluded, model_ids = [], [], []
     candidates = 0
-    for f in sorted(rec_dir.glob("*.json")) if rec_dir.exists() else []:
-        rec = _load_json(f, None)
-        if not rec or rec["race_id"] in processed_ids:
-            continue
+    updated = {"updated": 0}
+    deadline = time.monotonic() + BUDGET_MINUTES * 60
+    pending = [
+        rec for f in (rec_dir.glob("*.json") if rec_dir.exists() else [])
+        if (rec := _load_json(f, None)) and rec["race_id"] not in processed_ids
+    ]
+    # 成績に関わる注目レースを先に、その中では古い順に処理する
+    pending.sort(key=lambda r: (not r.get("attention"), r.get("kaisai_date", ""), r["race_id"]))
+    for i, rec in enumerate(pending):
+        if time.monotonic() > deadline:
+            log.warning("時間の上限に達したため、残り %d 件は次回に処理します", len(pending) - i)
+            break
         try:
             rdate = date.fromisoformat(rec["kaisai_date"])
         except (ValueError, KeyError):
@@ -160,6 +172,13 @@ def settle(out_dir: Path | None = None) -> dict:
 
         # 結果が取れたレースは (成績に載るかに関わらず) モデルの学習対象にする。
         model_ids.append(rec["race_id"])
+        try:
+            from builder.model.update import update_from_races
+
+            res = update_from_races([rec["race_id"]])
+            updated = {**res, "updated": updated["updated"] + res.get("updated", 0)}
+        except Exception as exc:  # noqa: BLE001
+            log.warning("model update failed %s: %s", rec["race_id"], exc)
 
         # 注目レース (その日の自信度 TOP3、最終更新時点) でなければ成績には載せない。
         # 古い形式 (attention キーが無い) は判定できないため対象外扱い。
@@ -210,15 +229,6 @@ def settle(out_dir: Path | None = None) -> dict:
         }
         ledger_path.parent.mkdir(parents=True, exist_ok=True)
         ledger_path.write_text(json.dumps(ledger, ensure_ascii=False), encoding="utf-8")
-
-    updated = {}
-    if model_ids:
-        try:
-            from builder.model.update import update_from_races
-
-            updated = update_from_races(model_ids)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("model update failed: %s", exc)
 
     not_attn = sum(1 for x in new_excluded if x["reason"] == "not_attention")
     neg_ev = sum(1 for x in new_excluded if x["reason"] == "negative_ev")

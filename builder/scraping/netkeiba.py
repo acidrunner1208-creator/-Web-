@@ -23,7 +23,7 @@ log = logging.getLogger("netkeiba")
 RACE_LIST_URL = "https://race.netkeiba.com/top/race_list_sub.html?kaisai_date={date}"
 SHUTUBA_URL = "https://race.netkeiba.com/race/shutuba.html?race_id={race_id}"
 HORSE_URL = "https://db.netkeiba.com/horse/result/{horse_id}/"
-RESULT_URL = "https://db.netkeiba.com/race/{race_id}/"
+RESULT_URL = "https://race.netkeiba.com/race/result.html?race_id={race_id}"
 
 TTL_LIST = 6 * 3600
 TTL_SHUTUBA = 6 * 3600
@@ -292,6 +292,9 @@ def _fetch_horse_history(
         return [], retired
 
     header_cells = [th.get_text(strip=True) for th in table.select("tr")[0].select("th, td")]
+    if "日付" not in header_cells or not any("着順" in h or "着 順" in h for h in header_cells):
+        # 文字化けや列構成の変更を「中身が空の戦績」として通さない
+        raise ValueError(f"戦績表の見出しを解釈できません (horse_id={horse_id}): {header_cells[:8]}")
     idx = {name: i for i, name in enumerate(header_cells)}
 
     def col(cells, *names):
@@ -365,19 +368,21 @@ def fetch_race_result(race_id: str, *, use_cache: bool = True) -> Race:
     if h1:
         race.race_name = h1.get_text(strip=True)
     small = soup.select_one("p.smalltxt, .smalltxt")
-    if small:
-        dm = re.search(r"(\d{4})年(\d{1,2})月(\d{1,2})日", small.get_text())
+    date_src = small or soup.title
+    if date_src:
+        dm = re.search(r"(\d{4})年(\d{1,2})月(\d{1,2})日", date_src.get_text())
         if dm:
             race.kaisai_date = f"{int(dm.group(1)):04d}-{int(dm.group(2)):02d}-{int(dm.group(3)):02d}"
 
     header_el = soup.select_one("diary_snap_cut, .racedata, .race_head, .RaceData01, .mainrace_data")
     header_txt = header_el.get_text(" ", strip=True) if header_el else ""
-    msd = re.search(r"(芝|ダート|障)\D*?(\d{3,4})m", header_txt)
+    msd = re.search(r"(芝|ダート|ダ|障)\D*?(\d{3,4})m", header_txt)
     if msd:
         race.surface = {"ダート": "ダ"}.get(msd.group(1), msd.group(1))
         race.distance = int(msd.group(2))
-    mb = re.search(r"(良|稍重|重|不良)", header_txt)
-    race.track_condition = mb.group(1) if mb else None
+    mb = re.search(r"(不良|稍重|良|重)", header_txt) or re.search(r"/\s*(稍|不)(?=\s|/|$)", header_txt)
+    cond = mb.group(1) if mb else None
+    race.track_condition = {"稍": "稍重", "不": "不良"}.get(cond, cond)
 
     table = soup.select_one("table.race_table_01, table.RaceTable01, table[summary*='レース']")
     if not table:
@@ -449,10 +454,12 @@ def fetch_payouts(race_id: str, *, use_cache: bool = True) -> dict:
         yens_raw = re.findall(r"[\d,]+", cells[2].get_text(" ", strip=True))
         pops_raw = re.findall(r"\d+", cells[3].get_text(" ", strip=True)) if len(cells) > 3 else []
         # combos は "11-12" 形式や複数行
-        combo_texts = re.findall(r"[\d]+(?:\s*[-→]\s*[\d]+)*", " ".join(combos_raw))
+        # 馬番を券種ごとの頭数で区切る ("4-7-10" 形式にも、1頭ずつ並ぶ形式にも対応)
+        size = {"win": 1, "place": 1, "trio": 3, "trifecta": 3}.get(kind, 2)
+        all_nums = [int(x) for x in re.findall(r"\d+", " ".join(combos_raw))]
         rows = []
-        for i, ct in enumerate(combo_texts):
-            nums = [int(x) for x in re.findall(r"\d+", ct)]
+        for i, start in enumerate(range(0, len(all_nums) - size + 1, size)):
+            nums = all_nums[start:start + size]
             yen = int(yens_raw[i].replace(",", "")) if i < len(yens_raw) else None
             pop = int(pops_raw[i]) if i < len(pops_raw) else None
             if nums and yen:

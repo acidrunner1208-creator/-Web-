@@ -115,6 +115,19 @@ def _archive_recommended(out_dir: Path, r: dict, *, attention: bool) -> None:
     )
 
 
+def _check_history_quality(races: list[dict]) -> None:
+    """過去戦績がほとんど読めていなければ中断し、壊れた予測を公開しない。"""
+    horses = [h for r in races for h in r["horses"]]
+    if len(horses) < 30:
+        return
+    ok = sum(1 for h in horses if any(p.get("finish_pos") for p in h.get("past", [])))
+    if ok / len(horses) < 0.5:
+        raise SystemExit(
+            f"過去戦績を読めた馬が {ok}/{len(horses)} 頭しかありません。"
+            "netkeiba の仕様変更の可能性があるため公開を中止します。"
+        )
+
+
 def run(dates: list[str], limit: int | None = None, out_dir: Path | None = None) -> dict:
     s = get_settings()
     out_dir = out_dir or s.out_path
@@ -164,6 +177,9 @@ def run(dates: list[str], limit: int | None = None, out_dir: Path | None = None)
         st = store.stats()
         log.info("horse store: %d頭 / %d走 / %skB (引退・長期不出走 %d頭を削除)",
                  st["horses"], st["runs"], st["kb"], len(removed))
+
+    if not s.demo_mode:
+        _check_history_quality(races_out)
 
     races_out.sort(key=lambda r: (r["kaisai_date"] or "", r["venue"] or "", r["race_number"] or 0))
     attention = sorted(races_out, key=lambda r: r["confidence"], reverse=True)[:3]

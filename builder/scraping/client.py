@@ -113,10 +113,14 @@ class PoliteClient:
         raw = self.get_bytes(url, ttl_seconds, **kw)
         if encoding:
             return raw.decode(encoding, errors="replace")
-        host = urlparse(url).netloc
-        if host.startswith("db."):
-            return raw.decode("euc_jp", errors="replace")
-        return raw.decode("utf-8", errors="replace")
+        # netkeiba は db.netkeiba.com を EUC-JP から UTF-8 に変更した (2026-11)。
+        # ホスト名で決め打ちせず、中身で判定する。
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            host = urlparse(url).netloc
+            fallback = "euc_jp" if host.startswith("db.") else "utf-8"
+            return raw.decode(fallback, errors="replace")
 
     def close(self) -> None:
         self._client.close()

@@ -17,7 +17,7 @@ permissions:
 jobs:
   settle:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,6 +35,7 @@ jobs:
         env:
           USER_AGENT: ${{ secrets.USER_AGENT }}
           REQUEST_DELAY_SECONDS: "2.5"
+          SETTLE_BUDGET_MINUTES: "60"
         run: python -m builder.settle
       - name: Rebuild site with updated ledger
         env:
@@ -55,7 +56,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add public builder/model/state
+          git add public builder/model/state builder/data
           git commit -m "settle: results + model update $(date -u +%FT%TZ)" || echo "no changes"
           git pull --rebase --autostash || true
           git push

@@ -28,6 +28,7 @@ def race_to_sample(race_id: str) -> tuple[np.ndarray, int, str] | None:
     runners = [e for e in race.entries if e.result_finish_pos and not e.scratched]
     if len(runners) < 5:
         return None
+    failed = 0
     for e in runners:
         if e.horse_id:
             try:
@@ -35,6 +36,10 @@ def race_to_sample(race_id: str) -> tuple[np.ndarray, int, str] | None:
             except Exception as exc:  # noqa: BLE001
                 log.warning("history %s: %s", e.horse_id, exc)
                 e.past_runs = []
+                failed += 1
+    if failed > len(runners) // 2:
+        log.warning("%s: 戦績の取得失敗が多いため学習に使いません (%d/%d)", race_id, failed, len(runners))
+        return None
     models = [build_horse_model(e, race, as_of=as_of) for e in runners]
     Xz = standardize(race_matrix(models))
     winner_idx = min(range(len(runners)), key=lambda i: runners[i].result_finish_pos or 99)
