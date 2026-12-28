@@ -96,6 +96,18 @@ def build_race_payload(race: Race, n_sims: int, workouts: dict | None = None) ->
     }
 
 
+JST = timezone(timedelta(hours=9))
+
+
+def _has_started(r: dict, now: datetime | None = None) -> bool:
+    """発走時刻 (JST) を過ぎたか。時刻が不明なら開催日の 9:00 を発走とみなす。"""
+    try:
+        start = datetime.fromisoformat(f"{r['kaisai_date']}T{(r.get('start_time') or '09:00').zfill(5)}")
+    except (KeyError, TypeError, ValueError):
+        return False
+    return (now or datetime.now(JST)) >= start.replace(tzinfo=JST)
+
+
 def _archive_recommended(out_dir: Path, r: dict, *, attention: bool) -> None:
     """settle 用に推奨買い目を恒久保存 (レース詳細JSONが window から外れても残す)。
 
@@ -103,6 +115,9 @@ def _archive_recommended(out_dir: Path, r: dict, *, attention: bool) -> None:
     入っていたかどうか。settle はこれが True のレースのみを成績に反映する
     (= アプリが実際に強く推した予想だけを成績として記録する)。
     """
+    if _has_started(r):
+        # 発走後に作り直すと結果を含む戦績で予想し直すことになるので、発走前の記録を残す
+        return
     d = out_dir / "data" / "recommended"
     d.mkdir(parents=True, exist_ok=True)
     (d / f"{r['race_id']}.json").write_text(

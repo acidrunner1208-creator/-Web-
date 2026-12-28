@@ -111,3 +111,13 @@ def test_target_dates():
 
     d = resolve_target_dates(date(2026, 9, 8))
     assert d[0] == "20260908" and len(d) == 9
+
+
+def test_recommended_is_frozen_after_start():
+    from datetime import datetime
+
+    from builder.build_site import JST, _has_started
+
+    r = {"kaisai_date": "2026-12-27", "start_time": "15:40"}
+    assert not _has_started(r, datetime(2026, 12, 27, 15, 39, tzinfo=JST))
+    assert _has_started(r, datetime(2026, 12, 27, 15, 40, tzinfo=JST))
