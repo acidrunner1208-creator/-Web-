@@ -68,6 +68,10 @@ def simulate(race: Race, n_sims: int = 10000, seed: int = 12345,
                 "animation": None, "confidence": 0.0, "podium": [], "podium_n": 0}
 
     mu = _mu_from_models(models)
+    # 能力モデル単体の勝率 (発走前オッズと混ぜて期待値を計算する)
+    p_model = None
+    if _MODEL is not None and race_matrix is not None and H >= 3:
+        p_model = _MODEL.win_probs(standardize(race_matrix(models)))
     sig = np.array([m.sigma for m in models])
     early = np.array([m.early_ratio for m in models])
     nums = np.array([m.num for m in models])
@@ -112,6 +116,7 @@ def simulate(race: Race, n_sims: int = 10000, seed: int = 12345,
             "avg_finish": round(float(avg_finish[i]), 2),
             "finish_dist": [round(float(x), 4) for x in dist[i]],
             "rank": 0,
+            "p_model": None if p_model is None else round(float(p_model[i]), 5),
             "starts": m.starts, "wins": m.wins, "top3": m.top3,
             "recent_finish": m.recent_finish,
             "best_last3f": m.best_last3f, "avg_last3f": m.avg_last3f,

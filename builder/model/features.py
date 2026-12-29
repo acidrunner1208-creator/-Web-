@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import numpy as np
 
+from builder.model.extras import EXTRA_FEATURES
 from builder.sim.horse_model import HorseModel
 
 FEATURE_ORDER: list[str] = [
     "rating", "form_recent", "win_rate", "top3_rate", "best_last3f", "speed_best",
     "surface_fit", "dist_fit", "cond_fit", "class_delta", "rotation", "weight",
     "draw", "early_ratio", "n_runs", "workout",
+    *EXTRA_FEATURES,
 ]
 D = len(FEATURE_ORDER)
 

@@ -42,6 +42,11 @@ jobs:
           USER_AGENT: ${{ secrets.USER_AGENT }}
           REQUEST_DELAY_SECONDS: "2.5"
         run: python -m builder.build_site
+      - name: Keep the latest picks
+        run: |
+          git fetch -q origin main
+          git checkout origin/main -- public/data/picks public/data/picks.json 2>/dev/null || true
+          git checkout origin/main -- public/nar 2>/dev/null || true
       - name: Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
         env:

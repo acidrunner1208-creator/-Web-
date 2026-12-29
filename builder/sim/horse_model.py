@@ -4,12 +4,14 @@
 """
 from __future__ import annotations
 
+from functools import lru_cache
 import math
 import re
 import statistics
 from dataclasses import dataclass, field
 from datetime import date
 
+from builder.model.extras import Stats
 from builder.scraping.models import Entry, PastRun, Race
 
 _SURF_REF_MPS = {"芝": 16.55, "ダ": 15.85, "障": 14.8}
@@ -93,6 +95,11 @@ def _run_points(run: PastRun) -> float | None:
     cond_pen = {"稍重": 0.5, "重": 1.2, "不良": 2.0}.get(run.track_condition or "", 0.0)
     pts += cond_pen  # 道悪をこなした実績は僅かに加点
     return pts
+
+
+@lru_cache(maxsize=1)
+def _stats() -> Stats:
+    return Stats.load()
 
 
 def build_horse_model(
@@ -237,6 +244,7 @@ def build_horse_model(
         "early_ratio": hm.early_ratio - 0.5,
         "n_runs": min(hm.n_runs, 15) / 15.0,
         "workout": hm.workout,
+        **_stats().features(entry.jockey_id, entry.trainer_id, race.venue, race.surface, entry.draw),
     }
     return hm
 

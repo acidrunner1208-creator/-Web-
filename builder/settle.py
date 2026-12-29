@@ -5,11 +5,9 @@
 - `public/data/recommended/*.json` のうち、まだ処理していない過去レースを処理
 - 結果が取得できたレースは (成績に載せるかに関わらず) すべて学習モデルに逐次反映
   (`builder.model.update`)
-- 成績 (ledger.entries) に反映するのは (1) その日の注目レース TOP3 だったレースのみ・
-  かつ (2) 軸馬(単勝)の確定オッズでの期待値がプラスと判定できたレースのみ。
-  それ以外は「除外」として `ledger.excluded` に理由つきで記録し、損益には含めない
-- 対象レースは単勝／3連複／3連単 を各100円単位で購入したと仮定し、実際の払戻から
-  損益を計算して `public/data/ledger.json` を更新
+- 成績 (ledger.entries) に反映するのは、発走前に `builder.raceday` が記録した
+  注目レースの買い目だけ (`public/data/picks/`)。それ以外は `ledger.excluded` に記録する
+- 買い目は各100円で購入したと仮定し、実際の払戻から損益を計算する
 """
 from __future__ import annotations
 
@@ -21,6 +19,7 @@ import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from builder.alerts import settle_alerts, write_csv
 from builder.config import get_settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -48,36 +47,16 @@ def _actual_top3(race) -> list[int]:
     return [e.horse_number for e in finishers[:3] if e.horse_number]
 
 
-def _axis_final_ev(rec: dict, race) -> tuple[float | None, float | None]:
-    """軸馬(単勝)の確定オッズと、そのオッズでの期待値 (的中率×オッズ−1) を返す。
-
-    3連複・3連単の個々の組合せの確定オッズはレース後には取得できないため、
-    レース全体を「買うか見送るか」の判定には単勝の確定オッズを用いる
-    (＝アプリが最終的に推した軸馬が、市場の最終オッズでも妙味があったか)。
-    取得できない場合は (None, None)。
-    """
-    tansho = next((b for b in rec.get("recommended", []) if b.get("key") == "tansho"), None)
-    if not tansho or tansho.get("hit_prob") is None:
-        return None, None
-    axis = (tansho.get("axis") or tansho.get("nums") or [None])[0]
-    if axis is None:
-        return None, None
-    entry = next((e for e in race.entries if e.horse_number == axis), None)
-    if entry is None or entry.result_odds is None:
-        return None, None
-    return entry.result_odds, tansho["hit_prob"] * entry.result_odds - 1.0
-
-
 def _settle_bet(bet: dict, top3: list[int], payouts: dict) -> dict:
     key = bet["key"]
     top3_set = frozenset(top3)
     res = {"key": key, "type": bet["type"], "hit": False, "stake": 0, "ret": 0}
 
     if key == "tansho":
-        res["stake"] = UNIT
-        axis = (bet.get("axis") or bet.get("nums") or [None])[0]
+        picks = [c[0] for c in bet.get("combos", [])] or (bet.get("axis") or bet.get("nums") or [None])[:1]
+        res["stake"] = UNIT * len(picks)
         for row in payouts.get("win", []):
-            if row["combo"] and row["combo"][0] == axis:
+            if row["combo"] and row["combo"][0] in picks:
                 res["hit"] = True
                 res["ret"] = row["yen"]
         return res
@@ -124,11 +103,9 @@ def settle(out_dir: Path | None = None) -> dict:
     processed_ids = {e["race_id"] for e in ledger["entries"]} | excluded_ids
     today = date.today()
 
-    # モデルの学習データは注目レース以外も含めて全レースぶん取り込む
-    # (成績=ledger に載せるかどうかとは別の話)。ledger に載せるのは
-    # 「注目レース TOP3」かつ「軸馬の確定オッズでの期待値がプラス」の
-    # レースのみ。
+    # モデルの学習には、成績に載らないレースも含めて全レースを使う
     new_entries, new_excluded, model_ids = [], [], []
+    new_alerts, alert_entries = [], ledger.get("alert_entries", [])
     candidates = 0
     updated = {"updated": 0}
     deadline = time.monotonic() + BUDGET_MINUTES * 60
@@ -180,22 +157,16 @@ def settle(out_dir: Path | None = None) -> dict:
         except Exception as exc:  # noqa: BLE001
             log.warning("model update failed %s: %s", rec["race_id"], exc)
 
-        # 注目レース (その日の自信度 TOP3、最終更新時点) でなければ成績には載せない。
-        # 古い形式 (attention キーが無い) は判定できないため対象外扱い。
-        if not rec.get("attention"):
+        # 成績に載せるのは、発走前に記録した注目レースの買い目だけ。
+        picks = _load_json(out_dir / "data" / "picks" / f"{rec['race_id']}.json", None)
+        # 通知した買い目は、掲載の有無にかかわらず収支を記録する
+        if picks and picks.get("alerts"):
+            new_alerts.append(settle_alerts(picks, payouts))
+        if not picks or not picks.get("bets"):
             new_excluded.append({"race_id": rec["race_id"], "reason": "not_attention"})
             continue
 
-        final_odds, ev = _axis_final_ev(rec, race)
-        if ev is None or ev <= 0:
-            log.info("見送り %s %s: 軸馬の最終オッズでの期待値がマイナス (odds=%s, ev=%s)",
-                      rec["race_id"], rec.get("race_name", ""), final_odds,
-                      None if ev is None else round(ev, 3))
-            new_excluded.append({"race_id": rec["race_id"], "reason": "negative_ev",
-                                  "final_odds": final_odds, "ev": None if ev is None else round(ev, 3)})
-            continue
-
-        bets = [_settle_bet(b, top3, payouts) for b in rec["recommended"]]
+        bets = [_settle_bet(b, top3, payouts) for b in picks["bets"]]
         stake = sum(b["stake"] for b in bets)
         ret = sum(b["ret"] for b in bets)
         new_entries.append({
@@ -226,17 +197,17 @@ def settle(out_dir: Path | None = None) -> dict:
             },
             "entries": alle,
             "excluded": excluded + new_excluded,
+            "alert_entries": sorted(alert_entries + new_alerts, key=lambda e: (e["date"], e["race_id"])),
         }
         ledger_path.parent.mkdir(parents=True, exist_ok=True)
         ledger_path.write_text(json.dumps(ledger, ensure_ascii=False), encoding="utf-8")
+        write_csv(out_dir / "data" / "alerts.csv", ledger["alert_entries"])
 
     not_attn = sum(1 for x in new_excluded if x["reason"] == "not_attention")
-    neg_ev = sum(1 for x in new_excluded if x["reason"] == "negative_ev")
-    log.info("完了: 結果取得%d件・学習%d件 / 成績反映=%d (注目レース対象外%d件・最終オッズ期待値マイナス%d件を除外)",
-              candidates, len(model_ids), len(new_entries), not_attn, neg_ev)
+    log.info("完了: 結果取得%d件・学習%d件 / 成績反映=%d (注目レース対象外%d件を除外)",
+             candidates, len(model_ids), len(new_entries), not_attn)
     return {"settled": len(new_entries), "model": updated, "candidates": candidates,
-            "model_updates": len(model_ids), "excluded_not_attention": not_attn,
-            "excluded_negative_ev": neg_ev}
+            "model_updates": len(model_ids), "excluded_not_attention": not_attn}
 
 
 def main() -> None:

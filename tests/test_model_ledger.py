@@ -7,7 +7,7 @@ from builder.model.features import D
 from builder.model.model import RankModel
 from builder.render import roi_headline
 from builder.scraping.models import Entry, Race
-from builder.settle import _axis_final_ev, _settle_bet, settle
+from builder.settle import _settle_bet, settle
 
 
 def _entry(date, stake, ret):
@@ -150,25 +150,6 @@ def _race_with_odds(pairs):
     return r
 
 
-def test_axis_final_ev_positive_and_negative():
-    rec = {"recommended": [{"key": "tansho", "axis": [7], "hit_prob": 0.4}]}
-    race = _race_with_odds([(7, 3.0), (4, 5.0)])
-    odds, ev = _axis_final_ev(rec, race)
-    assert odds == 3.0
-    assert abs(ev - (0.4 * 3.0 - 1.0)) < 1e-9  # = +0.2 (プラス)
-
-    rec_low = {"recommended": [{"key": "tansho", "axis": [7], "hit_prob": 0.1}]}
-    _, ev_low = _axis_final_ev(rec_low, race)
-    assert ev_low < 0
-
-
-def test_axis_final_ev_missing_odds_returns_none():
-    rec = {"recommended": [{"key": "tansho", "axis": [9], "hit_prob": 0.4}]}
-    race = _race_with_odds([(7, 3.0)])  # 軸馬(9)がいない
-    odds, ev = _axis_final_ev(rec, race)
-    assert odds is None and ev is None
-
-
 def _write_rec(d, race_id, *, attention, kaisai_date="2020-01-01"):
     (d / f"{race_id}.json").write_text(json.dumps({
         "race_id": race_id, "kaisai_date": kaisai_date, "venue": "中山", "race_number": 11,
@@ -184,19 +165,22 @@ def _write_rec(d, race_id, *, attention, kaisai_date="2020-01-01"):
     }, ensure_ascii=False), encoding="utf-8")
 
 
-def test_settle_only_tracks_attention_races_with_positive_final_odds_ev(monkeypatch, tmp_path):
+def test_settle_tracks_only_picks_recorded_before_start(monkeypatch, tmp_path):
     rec_dir = tmp_path / "data" / "recommended"
     rec_dir.mkdir(parents=True)
-    # A: 注目レース・軸馬の確定オッズで期待値プラス → 成績に反映
-    _write_rec(rec_dir, "202601010301", attention=True)
-    # B: 注目レース外 → 成績には反映しないが、モデル学習対象にはなる
-    _write_rec(rec_dir, "202601010302", attention=False)
-    # C: 注目レースだが軸馬の確定オッズで期待値マイナス → 成績には反映しない
-    _write_rec(rec_dir, "202601010303", attention=True)
+    pick_dir = tmp_path / "data" / "picks"
+    pick_dir.mkdir(parents=True)
+    for rid in ("202601010301", "202601010302", "202601010303"):
+        _write_rec(rec_dir, rid, attention=True)
+    # A: 買い目あり / B: 判定したが条件を満たさず / C: 判定なし
+    (pick_dir / "202601010301.json").write_text(json.dumps({"bets": [
+        {"key": "tansho", "type": "単勝", "combos": [[7], [4]]},
+        {"key": "sanrentan", "type": "3連単", "combos": [[7, 4, 10], [4, 7, 10]]},
+    ]}), encoding="utf-8")
+    (pick_dir / "202601010302.json").write_text(json.dumps({"bets": []}), encoding="utf-8")
 
     payouts = {
         "win": [{"combo": [7], "yen": 300, "pop": 3}],
-        "trio": [{"combo": [4, 7, 10], "yen": 2000, "pop": 5}],
         "trifecta": [{"combo": [7, 4, 10], "yen": 8000, "pop": 20}],
     }
 
@@ -205,35 +189,22 @@ def test_settle_only_tracks_attention_races_with_positive_final_odds_ev(monkeypa
         race.race_id = race_id
         for e in race.entries:
             e.result_finish_pos = {7: 1, 4: 2, 10: 3}[e.horse_number]
-        if race_id == "202601010303":
-            # 期待値がマイナスになる確定オッズ (hit_prob=0.4 に対し odds=1.5 → ev=-0.4)
-            race.entries[0].result_odds = 1.5
         return race
 
-    def fake_payouts(race_id, *, use_cache=True):
-        return payouts
-
     monkeypatch.setattr("builder.scraping.netkeiba.fetch_race_result", fake_result)
-    monkeypatch.setattr("builder.scraping.netkeiba.fetch_payouts", fake_payouts)
+    monkeypatch.setattr("builder.scraping.netkeiba.fetch_payouts", lambda *a, **k: payouts)
     monkeypatch.setattr("builder.model.update.update_from_races", lambda ids: {"updated": len(ids)})
 
     result = settle(tmp_path)
 
     assert result["settled"] == 1
     assert result["model_updates"] == 3          # 3レースとも学習対象
-    assert result["excluded_not_attention"] == 1
-    assert result["excluded_negative_ev"] == 1
+    assert result["excluded_not_attention"] == 2
 
     ledger = json.loads((tmp_path / "data" / "ledger.json").read_text(encoding="utf-8"))
-    assert [e["race_id"] for e in ledger["entries"]] == ["202601010301"]
-    reasons = {x["race_id"]: x["reason"] for x in ledger["excluded"]}
-    assert reasons["202601010302"] == "not_attention"
-    assert reasons["202601010303"] == "negative_ev"
+    entry, = ledger["entries"]
+    assert entry["race_id"] == "202601010301"
+    assert entry["stake"] == 400 and entry["ret"] == 8300
 
-    # 2回目の実行では同じレースを再処理しない (settled_ids / processed_ids で除外)
-    calls = []
-    monkeypatch.setattr("builder.scraping.netkeiba.fetch_race_result",
-                         lambda race_id, **kw: calls.append(race_id) or fake_result(race_id))
-    result2 = settle(tmp_path)
-    assert result2["candidates"] == 0
-    assert calls == []
+    # 2回目の実行では同じレースを再処理しない
+    assert settle(tmp_path)["candidates"] == 0

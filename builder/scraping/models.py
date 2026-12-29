@@ -46,6 +46,7 @@ class Entry(BaseModel):
     jockey: str | None = None
     jockey_id: str | None = None
     trainer: str | None = None
+    trainer_id: str | None = None
     trainer_area: str | None = None
     body_weight: int | None = None
     body_weight_diff: int | None = None

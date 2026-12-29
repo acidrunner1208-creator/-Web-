@@ -1,0 +1,14 @@
+{
+  "w_model": 0.0,
+  "w_market": 1.0,
+  "lambda2": 0.8,
+  "lambda3": 0.6,
+  "second": {"sanrenpuku": [0.98, 0.068], "sanrentan": [0.978, 0.023]},
+  "bets": {
+    "sanrenpuku": {"min_ev": 0.2, "min_prob": 0.02, "max_points": 6}
+  },
+  "notify_bets": {
+    "sanrenpuku": {"min_prob": 0.02, "max_points": 6},
+    "sanrentan": {"min_prob": 0.005, "max_points": 8}
+  }
+}

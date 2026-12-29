@@ -65,9 +65,10 @@ def race_mail(result: dict) -> tuple[str, str]:
         if bet["key"] == "sanrentan" and not circuit.IS_NAR:
             lines.append("  ※ 過去312レースの検証では、3連単の回収率は約50〜60%でした")
         lines.append("")
+    if circuit.IS_NAR:
+        lines.append("※ 地方の検証(395レース)では、この条件で全点を買った回収率は約70%でした。")
     if any("ev2" in t for b in result["alerts"] for t in b["tickets"]):
-        lines.append("2段目の見積もりは、その券種のオッズ自体を重視した値です。検証ではこちらの方が正確でした"
-                     + ("(中央のみで確認、地方は未検証)。" if circuit.IS_NAR else "。"))
+        lines.append("2段目の見積もりは、その券種のオッズ自体を重視した値です。検証ではこちらの方が正確でした。")
     lines += ["", f"{SITE_URL}{circuit.URL_BASE}/races/{result['race_id']}.html", "",
               "期待値はモデルの推定で、利益を保証するものではありません。オッズは発走まで変動します。"]
     return subject, "\n".join(lines)

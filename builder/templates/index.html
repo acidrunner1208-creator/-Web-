@@ -5,14 +5,29 @@
 <h1>レース予測</h1>
 <p class="muted">対象: {{ meta.dates | join(" / ") }} ／ 予測済み {{ total_races }} レース</p>
 
+<section class="card">
+  <h2>{{ '通知条件に該当した買い目の収支' if meta.is_nar else 'メール通知した買い目の収支' }}</h2>
+  <p class="muted">発走約10分前のオッズで期待値が+10%以上になった買い目を、各100円で全て購入した場合です。{% if meta.is_nar %}地方はメールを送らず、記録だけしています。{% endif %}</p>
+  {% if alert_rows %}
+  <table class="pick-stats">
+    <tr><th>券種</th><th>点数</th><th>投資</th><th>払戻</th><th>収支</th><th>回収率</th><th>的中 (想定 / 2段目)</th></tr>
+    {% for r in alert_rows %}
+    <tr><th>{{ r.type }}</th><td>{{ r.points }}</td><td>{{ "{:,}".format(r.stake) }}円</td><td>{{ "{:,}".format(r.ret) }}円</td>
+      <td>{{ "{:+,}".format(r.profit) }}円</td><td>{{ "%.1f" | format(r.roi) }}%</td><td>{{ r.hits }} ({{ "%.1f" | format(r.expected_hits) }} / {{ "%.1f" | format(r.expected_hits2) }})</td></tr>
+    {% endfor %}
+  </table>
+  <p><a href="{{ meta.base }}/data/alerts.csv" download>全ての記録をCSVで保存</a></p>
+  {% else %}
+  <p class="muted">まだ結果の出た通知はありません。</p>
+  {% endif %}
+</section>
+
 <section class="card roi">
   <h2>推奨買い目の成績</h2>
   <p class="muted">
-    成績に反映するのは <b>注目レース TOP3</b>（発走前の最終更新時点で自信度が高かったレース）
-    のうち、<b>軸馬（単勝）の確定オッズでの期待値がプラス</b>と判定できたレースのみです。
-    対象レースは推奨した買い目（単勝・3連複・3連単）を毎レース 1 点 100 円で購入したと
-    仮定した実績（運用開始 {{ roi.since }} 以降）。3連複・3連単は軸のはっきり度で
-    「流し」か「フォーメーション」を都度選び、点数ぶん購入します。
+    成績に反映するのは<b>注目レースに掲載した買い目だけ</b>を、1点100円で購入したと仮定した実績です
+    (集計開始 {{ roi.since }})。買い目は発走前に記録し、後から変更しません。
+    払戻は確定オッズで計算するため、掲載時のオッズとは異なります。
   </p>
 
   <h3>全体（{{ roi.races }}R・的中 {{ roi.hit_races }}R）</h3>
@@ -89,34 +104,26 @@
 {% else %}
 
 <section class="attention">
-  <h2>★ 注目レース TOP3</h2>
+  <h2>★ 注目レース</h2>
   <p class="muted">
-    シミュレーション上、軸となる馬がはっきりしているレース（本命の勝率と2番手との勝率差から判定）。
-    「はっきり度」は 高／中／低 の目安で、勝率・複勝率とは別の指標です。
+    発走約10分前のオッズで計算した期待値が大きくプラスの買い目があるレースだけを掲載します。
+    該当が無い日もあります。表示は自動で更新されます。
   </p>
-  <div class="attention-grid">
-    {% for r in attention %}
-    {% set top = r.horses[0] %}
-    <a class="pick-card rank-{{ loop.index }}" href="/races/{{ r.race_id }}.html">
-      <div class="pick-rank">No.{{ loop.index }}</div>
-      <div class="pick-title">{{ r.venue }}{{ r.race_number }}R {{ r.race_name }}</div>
-      <div class="pick-meta">{{ r.kaisai_date }} ／ {{ r.surface }}{{ r.distance }}m ／ {{ r.start_time or "" }}</div>
-      <table class="pick-stats">
-        <tr><th>軸</th><td>{{ top.num }}. {{ top.name }}</td></tr>
-        <tr><th>推定勝率</th><td>{{ top.win_prob | pct }}（適正{{ top.fair_win_odds }}倍）</td></tr>
-        <tr><th>複勝率</th><td>{{ top.place_prob | pct }}</td></tr>
-        <tr><th>はっきり度</th><td>{{ r.confidence_tier }}</td></tr>
-      </table>
-    </a>
-    {% endfor %}
-  </div>
+  <div id="picks" data-base="{{ meta.base }}" class="attention-grid"><p class="muted">読み込み中…</p></div>
 </section>
+<script src="{{ meta.base }}/assets/picks.js?v={{ meta.asset_ver }}"></script>
 
+{% if not meta.is_nar %}
 <p class="muted">
   ※ JRA の出走馬・枠順は開催週の木〜金に確定します。確定前のレース（1R〜下位レースなど）は
   netkeiba に出走表が公開され次第、毎日の自動更新で追加されます。現在の掲載は
   {{ total_races }} レースです。
 </p>
+{% else %}
+<p class="muted">
+  ※ 地方競馬の平地競走が対象です (帯広のばんえい競馬は別競技のため対象外)。中央とは別のモデルで予測し、成績も別に集計します。
+</p>
+{% endif %}
 
 {% for g in groups %}
 <section class="venue-block">

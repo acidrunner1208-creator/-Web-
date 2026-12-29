@@ -15,9 +15,10 @@ from pathlib import Path
 
 import numpy as np
 
+from builder import circuit
 from builder.model.features import D, FEATURE_ORDER
 
-STATE_DIR = Path(__file__).parent / "state"
+STATE_DIR = circuit.STATE_DIR
 MODEL_PATH = STATE_DIR / "model.json"
 TRAINED_IDS_PATH = STATE_DIR / "trained_races.txt"
 

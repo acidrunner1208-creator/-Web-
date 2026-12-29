@@ -18,11 +18,12 @@ import logging
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from builder import circuit
 from builder.scraping.models import PastRun
 
 log = logging.getLogger("store")
 
-STORE_PATH = Path(__file__).parent / "data" / "horse_store.json.gz"
+STORE_PATH = circuit.STORE_PATH
 
 FRESH_DAYS = 10       # 保存済みがこの日数以内なら再取得しない
 INACTIVE_DAYS = 460   # 最終出走からこれ以上 & 出走表に無ければ削除 (実質引退)

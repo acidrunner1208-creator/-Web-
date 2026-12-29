@@ -5,15 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>{% block title %}競馬シミュレーター{% endblock %}</title>
-  <link rel="stylesheet" href="/assets/app.css?v={{ meta.asset_ver }}">
+  <link rel="stylesheet" href="{{ meta.base }}/assets/app.css?v={{ meta.asset_ver }}">
 </head>
 <body>
 <header class="site-header">
   <div class="wrap">
-    <a class="brand" href="/">🐎 競馬シミュレーター</a>
+    <a class="brand" href="{{ meta.base }}/">🐎 競馬シミュレーター <small>{{ meta.circuit_label }}</small></a>
     <nav>
-      <a href="/">レース</a>
-      <a href="/about.html">このアプリについて</a>
+      <a href="/">中央</a>
+      <a href="/nar/">地方</a>
+      <a href="{{ meta.base }}/about.html">このアプリについて</a>
     </nav>
   </div>
 </header>

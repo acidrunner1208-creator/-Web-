@@ -1,6 +1,9 @@
 """シミュレーション結果 -> 静的 HTML / JSON 生成。"""
 from __future__ import annotations
 
+from builder import circuit
+from builder.alerts import summarize
+
 import hashlib
 import json
 import shutil
@@ -161,7 +164,7 @@ def line_chart_svg(points: list[float], width: int = 640, height: int = 220,
     )
 
 
-LAUNCH_DATE = "2026-09-08"   # この日以降のレースを「運用開始からの成績」として集計
+LAUNCH_DATE = "2026-12-29"   # 期待値方式に変更した日。それ以前の成績は ledger.json に残る   # この日以降のレースを「運用開始からの成績」として集計
 
 # 成績を集計・グラフ化する買い目 (キー, 表示名) — 表示順
 TRACKED_BETS = [
@@ -265,6 +268,7 @@ def render_site(out_dir: Path, payload: dict) -> None:
     meta = {k: payload[k] for k in ("dates", "generated_at", "demo_mode", "n_sims", "note")}
     meta["model_state"] = payload.get("model_state", {"trained": False, "n_races": 0})
     meta["asset_ver"] = digest.hexdigest()[:8]   # アセット更新時のキャッシュ破棄用
+    meta.update(base=circuit.URL_BASE, is_nar=circuit.IS_NAR, circuit_label=circuit.LABEL)
 
     ledger = {}
     lp = out_dir / "data" / "ledger.json"
@@ -281,6 +285,7 @@ def render_site(out_dir: Path, payload: dict) -> None:
         env.get_template("index.html").render(
             meta=meta, attention=payload["attention"], groups=payload["groups"],
             total_races=len(races), ledger=ledger, roi_chart=roi_chart, roi=roi,
+            alert_rows=summarize(ledger.get("alert_entries", [])),
         ),
         encoding="utf-8",
     )

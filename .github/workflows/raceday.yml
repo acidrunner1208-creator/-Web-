@@ -1,0 +1,43 @@
+name: raceday-picks
+
+# GitHub の定刻実行は数時間遅れたり抜けたりするため、何度も起動して
+# 1つの実行が発走時刻まで待ちながら処理する (対象が無ければすぐ終了)
+on:
+  schedule:
+    - cron: "0 19-23 * * *"   # 04:00-08:00 JST
+    - cron: "0 0-6 * * *"     # 09:00-15:00 JST
+  workflow_dispatch:
+
+concurrency:
+  group: raceday
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  picks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Judge races before post time
+        env:
+          USER_AGENT: ${{ secrets.USER_AGENT }}
+          REQUEST_DELAY_SECONDS: "2.5"
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          RACEDAY_PULL: "git pull -q --rebase --autostash"
+          RACEDAY_PUBLISH: "bash scripts/publish_picks.sh"
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          python -m builder.raceday

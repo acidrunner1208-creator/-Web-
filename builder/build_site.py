@@ -13,6 +13,7 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from builder import circuit
 from builder.config import get_settings
 from builder.render import render_site
 from builder.scraping.models import Race
@@ -30,8 +31,12 @@ TARGET_DAYS_AHEAD = 8
 
 def resolve_target_dates(today: date | None = None) -> list[str]:
     """今日から TARGET_DAYS_AHEAD 日先までの全日 (開催が無い日は自動でスキップされる)。"""
+    days = TARGET_DAYS_AHEAD
+    if circuit.IS_NAR:
+        # 地方は毎日開催でレース数が多く、出走表の公開も直前なので今日と明日だけ
+        today, days = today or datetime.now(JST).date(), 1
     today = today or date.today()
-    return [(today + timedelta(days=i)).strftime("%Y%m%d") for i in range(TARGET_DAYS_AHEAD + 1)]
+    return [(today + timedelta(days=i)).strftime("%Y%m%d") for i in range(days + 1)]
 
 
 def _race_list(ymd: str):
@@ -215,7 +220,7 @@ def run(dates: list[str], limit: int | None = None, out_dir: Path | None = None)
         "demo_mode": s.demo_mode,
         "n_sims": s.n_sims,
         "model_state": model_state,
-        "note": "単勝オッズはリアルタイム取得していません。各買い目には「適正オッズ」を掲載しています。",
+        "note": "注目レースの判定には発走前のオッズを使っています。オッズは発走まで変動します。",
         "races": races_out,
         "attention": attention,
         "groups": group_list,

@@ -5,7 +5,7 @@
 
 利用にあたっては netkeiba の利用規約・robots.txt を必ず確認し、
 個人的・非商用の範囲で、サーバーに負荷をかけないよう運用してください。
-リアルタイムのオッズ取得は行いません (サーバー負荷軽減のため)。
+発走前オッズは builder.scraping.odds が注目レースの判定時にだけ取得します。
 """
 from __future__ import annotations
 
@@ -15,15 +15,16 @@ from datetime import date
 
 from bs4 import BeautifulSoup
 
+from builder import circuit
 from builder.scraping.client import get_client
 from builder.scraping.models import Entry, PastRun, Race, RaceListItem
 
 log = logging.getLogger("netkeiba")
 
-RACE_LIST_URL = "https://race.netkeiba.com/top/race_list_sub.html?kaisai_date={date}"
-SHUTUBA_URL = "https://race.netkeiba.com/race/shutuba.html?race_id={race_id}"
+RACE_LIST_URL = circuit.HOST + "/top/race_list_sub.html?kaisai_date={date}"
+SHUTUBA_URL = circuit.HOST + "/race/shutuba.html?race_id={race_id}"
 HORSE_URL = "https://db.netkeiba.com/horse/result/{horse_id}/"
-RESULT_URL = "https://race.netkeiba.com/race/result.html?race_id={race_id}"
+RESULT_URL = circuit.HOST + "/race/result.html?race_id={race_id}"
 
 TTL_LIST = 6 * 3600
 TTL_SHUTUBA = 6 * 3600
@@ -86,7 +87,8 @@ def _surface_distance(text: str | None) -> tuple[str | None, int | None]:
 
 
 def venue_from_race_id(race_id: str) -> str | None:
-    return VENUE_BY_CODE.get(race_id[4:6]) if len(race_id) >= 6 else None
+    venues = circuit.NAR_VENUES if circuit.IS_NAR else VENUE_BY_CODE
+    return venues.get(race_id[4:6]) if len(race_id) >= 6 else None
 
 
 def _iso_date(yyyymmdd: str) -> str:
@@ -96,6 +98,12 @@ def _iso_date(yyyymmdd: str) -> str:
 class _Empty:
     def get_text(self, *a, **k):
         return None
+
+
+def _person_id(a) -> str | None:
+    """騎手・調教師リンクから 5 文字の ID を取り出す (地方は英字を含むことがある)。"""
+    m = re.search(r"/([0-9a-z]{5})/?$", a.get("href", "")) if a else None
+    return m.group(1) if m else None
 
 
 # ---------------------------------------------------------------- race list
@@ -108,6 +116,8 @@ def fetch_race_list(kaisai_date: str) -> list[RaceListItem]:
         if not m:
             continue
         rid = m.group(1)
+        if rid[4:6] in circuit.EXCLUDED_VENUE_CODES:
+            continue
         rno = _int(rid[-2:])
         t_el = a.select_one(".RaceList_Itemtime")
         start = None
@@ -233,13 +243,17 @@ def _parse_shutuba_row(tr) -> Entry | None:
 
     umaban_el = tr.select_one("td[class*='Umaban']")
     umaban = _int(umaban_el.get_text()) if umaban_el else _int(cls("Umaban"))
-    waku = _int((tr.select_one("td[class*='Waku'] span") or _Empty()).get_text())
+    waku_el = tr.select_one("td[class*='Waku'] span") or tr.select_one("td[class*='Waku']")
+    waku = _int(waku_el.get_text()) if waku_el else None
 
     jw_el = tr.select_one(".JockeyWeight")
     weight_carried = _num(jw_el.get_text()) if jw_el else None
+    if weight_carried is None and circuit.IS_NAR:
+        age_td = tr.select_one("span.Age")
+        nxt = age_td.find_parent("td").find_next_sibling("td") if age_td else None
+        weight_carried = _num(nxt.get_text()) if nxt else None
 
     a_jockey = tr.select_one("a[href*='/jockey/']")
-    jm = re.search(r"/jockey/(?:result/recent/)?(\w+)", a_jockey.get("href", "")) if a_jockey else None
     a_trainer = tr.select_one("a[href*='/trainer/']")
     tr_area_el = tr.select_one("td.Trainer span")
 
@@ -258,8 +272,9 @@ def _parse_shutuba_row(tr) -> Entry | None:
         sex_age=cls("Barei"),
         weight_carried=weight_carried,
         jockey=a_jockey.get_text(strip=True) if a_jockey else None,
-        jockey_id=jm.group(1) if jm else None,
+        jockey_id=_person_id(a_jockey),
         trainer=a_trainer.get_text(strip=True) if a_trainer else None,
+        trainer_id=_person_id(a_trainer),
         trainer_area=tr_area_el.get_text(strip=True) if tr_area_el else None,
         body_weight=body_weight,
         body_weight_diff=bw_diff,
@@ -408,6 +423,7 @@ def fetch_race_result(race_id: str, *, use_cache: bool = True) -> Race:
         hm = re.search(r"/horse/(\w+)", a_horse.get("href", ""))
         pos_txt = g(cells, "着順", "着 順")
         a_jockey = tr.select_one("a[href*='/jockey/']")
+        a_trainer = tr.select_one("a[href*='/trainer/']")
         bw_txt = g(cells, "馬体重") or ""
         race.entries.append(
             Entry(
@@ -418,6 +434,8 @@ def fetch_race_result(race_id: str, *, use_cache: bool = True) -> Race:
                 sex_age=g(cells, "性齢"),
                 weight_carried=_num(g(cells, "斤量")),
                 jockey=a_jockey.get_text(strip=True) if a_jockey else None,
+                jockey_id=_person_id(a_jockey),
+                trainer_id=_person_id(a_trainer),
                 body_weight=_int(bw_txt.split("(")[0]) if bw_txt else None,
                 scratched=pos_txt in ("中止", "取消", "除外", "-", None),
                 result_finish_pos=_int(pos_txt),

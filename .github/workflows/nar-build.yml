@@ -1,0 +1,45 @@
+name: nar-build
+
+on:
+  schedule:
+    - cron: "30 20 * * *"   # 05:30 JST 当日分
+    - cron: "0 11 * * *"   # 20:00 JST 翌日分
+  workflow_dispatch:
+
+concurrency:
+  group: nar-site
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  CIRCUIT: nar
+  USER_AGENT: ${{ secrets.USER_AGENT }}
+  REQUEST_DELAY_SECONDS: "2.5"
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Restore scrape cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: scrape-cache-nar-${{ github.run_id }}
+          restore-keys: scrape-cache-nar-
+      - name: Build and publish
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          python -m builder.build_site
+          bash scripts/publish_nar.sh "nar: rebuild" public/nar builder/data/horse_store_nar.json.gz

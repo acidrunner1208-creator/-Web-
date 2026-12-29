@@ -88,7 +88,7 @@ def test_animation_course():
 
 
 def test_full_build_and_render(tmp_path: Path):
-    payload = run(["20260912", "20260913"], limit=5, out_dir=tmp_path)
+    payload = run(["20990912", "20990913"], limit=5, out_dir=tmp_path)
     assert 1 <= len(payload["races"]) <= 5
     assert len(payload["attention"]) == 3
     render_site(tmp_path, payload)
@@ -96,7 +96,7 @@ def test_full_build_and_render(tmp_path: Path):
     rid = payload["races"][0]["race_id"]
     html = (tmp_path / "races" / f"{rid}.html").read_text(encoding="utf-8")
     assert "レース展開シミュレーション" in html
-    assert "推奨買い目" in html
+    assert "期待値による判定" in html
     assert "買い目チェッカー" in html
     assert "適正" in html
     assert "予測手法" not in html

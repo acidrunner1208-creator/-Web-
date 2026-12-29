@@ -3,7 +3,7 @@
 {% set pace_ja = {"H": "ハイペース想定", "M": "平均ペース想定", "S": "スローペース想定"} %}
 {% block content %}
 
-<p><a href="/">← レース一覧</a></p>
+<p><a href="{{ meta.base }}/">← レース一覧</a></p>
 <h1>{{ r.venue }}{{ r.race_number }}R　{{ r.race_name }}</h1>
 
 <section class="card">
@@ -93,7 +93,13 @@
 </section>
 
 <section class="card">
-  <h2>推奨買い目</h2>
+  <h2>期待値による判定（発走前オッズ）</h2>
+  <div id="picks" data-base="{{ meta.base }}" data-race="{{ r.race_id }}"><p class="muted">読み込み中…</p></div>
+</section>
+<script src="{{ meta.base }}/assets/picks.js?v={{ meta.asset_ver }}"></script>
+
+<section class="card">
+  <h2>シミュレーション上の買い目（参考）</h2>
   <p class="muted">
     {{ r.n_sims }}回シミュレーション上の推定的中率です。実オッズ欄に netkeiba で見た配当（100円あたり）を
     入力すると期待値（＝的中率 × 配当 ÷ 100 − 1）を計算します。
@@ -104,7 +110,7 @@
     <tbody>
       {% for b in r.recommended %}
       <tr data-prob="{{ b.hit_prob }}" data-unit="{{ b.unit }}">
-        <td class="bt">{{ b.type }}{% if b.tracked %} <span class="track-badge">成績集計対象</span>{% endif %}</td>
+        <td class="bt">{{ b.type }}</td>
         <td>{{ b.selection }}<br><small class="muted">{{ b.note }}</small></td>
         <td>{{ b.unit }}点</td>
         <td><b>{{ b.hit_prob | pct }}</b></td>
@@ -189,6 +195,6 @@
 window.__RACE_ANIM__ = {{ r.animation | tojson }};
 window.__RACE__ = {{ {"horses": r.horses | map(attribute="num") | list, "names": r.horses | map(attribute="name") | list, "podium": r.podium, "podium_n": r.podium_n} | tojson }};
 </script>
-<script src="/assets/race-anim.js?v={{ meta.asset_ver }}"></script>
-<script src="/assets/bet-check.js?v={{ meta.asset_ver }}"></script>
+<script src="{{ meta.base }}/assets/race-anim.js?v={{ meta.asset_ver }}"></script>
+<script src="{{ meta.base }}/assets/bet-check.js?v={{ meta.asset_ver }}"></script>
 {% endblock %}

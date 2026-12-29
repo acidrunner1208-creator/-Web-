@@ -6,6 +6,8 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from builder import circuit
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
@@ -29,7 +31,7 @@ class Settings(BaseSettings):
 
     # --- 出力 / パス ---
     cache_dir: str = "./.cache"
-    out_dir: str = "./public"
+    out_dir: str = "./public/nar" if circuit.IS_NAR else "./public"
     max_races: int | None = None     # 試験時にレース数を制限
 
     @property
