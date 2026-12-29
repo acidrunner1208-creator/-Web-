@@ -1,8 +1,6 @@
 name: nar-settle
 
 on:
-  schedule:
-    - cron: "30 13 * * *"   # 22:30 JST 当日の結果
   workflow_dispatch:
 
 concurrency:

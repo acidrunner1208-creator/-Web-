@@ -1,12 +1,6 @@
 name: build-site
 
 on:
-  schedule:
-    - cron: "30 9 * * *"     # 毎日 18:30 JST — 出走馬/枠順/騎手/追切の確定を反映
-    - cron: "0 22 * * 5"     # 土 07:00 JST — レース当日の朝
-    - cron: "30 23 * * 5"    # 土 08:30 JST — 馬場発表後
-    - cron: "0 22 * * 6"     # 日 07:00 JST
-    - cron: "30 23 * * 6"    # 日 08:30 JST
   workflow_dispatch:
     inputs:
       dates:

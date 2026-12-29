@@ -1,9 +1,6 @@
 name: nar-build
 
 on:
-  schedule:
-    - cron: "30 20 * * *"   # 05:30 JST 当日分
-    - cron: "0 11 * * *"   # 20:00 JST 翌日分
   workflow_dispatch:
 
 concurrency:

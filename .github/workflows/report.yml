@@ -1,8 +1,6 @@
 name: monthly-report
 
 on:
-  schedule:
-    - cron: "0 3 2 * *"     # 毎月2日 12:00 JST
   workflow_dispatch:
 
 concurrency:

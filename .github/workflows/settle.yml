@@ -1,10 +1,6 @@
 name: settle-and-learn
 
 on:
-  schedule:
-    - cron: "0 14 * * 6"    # 土 23:00 JST — 当日レース確定後
-    - cron: "0 14 * * 0"    # 日 23:00 JST
-    - cron: "0 2 * * 1"     # 月 11:00 JST — 取りこぼし回収
   workflow_dispatch:
 
 concurrency:

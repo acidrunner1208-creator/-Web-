@@ -2,8 +2,6 @@ name: three-month-review
 
 # 記録開始 (2027年1月) から3か月後に、購入開始の基準と照合した結果をメールする
 on:
-  schedule:
-    - cron: "0 3 5 4 *"     # 4月5日 12:00 JST
   workflow_dispatch:
 
 jobs:
